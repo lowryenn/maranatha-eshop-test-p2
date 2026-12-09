@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import type { RowDataPacket } from "mysql2/promise";
 import { setupTestDb, getTestPool, teardownTestDb } from "./setup";
 import { buildApp } from "../src/app";
 import { adminToken, ADMIN_COOKIE } from "../src/lib/auth";
@@ -123,7 +124,7 @@ describe("admin products CRUD", () => {
       body: JSON.stringify({ price: 88000, stock: 3, isActive: false }),
     });
     expect(res.status).toBe(200);
-    const [[row]] = await pool.query<[{ price: number; stock: number; is_active: number }[]]>(
+    const [[row]] = await pool.query<(RowDataPacket & { price: number; stock: number; is_active: number })[]>(
       "SELECT price, stock, is_active FROM products WHERE id = ?",
       [id]
     );
