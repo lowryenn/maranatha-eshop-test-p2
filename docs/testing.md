@@ -1,143 +1,229 @@
-## 1. Peta test
+# Panduan Testing
 
-Semua test di bawah ini adalah **integration test**: memanggil API lewat `app.request(...)` ke MySQL nyata di port 3308.
+Panduan ini menjelaskan test yang sudah tersedia, cara menjalankannya, dan pola untuk menambah test. Kondisi saat ini mencakup integration test API dengan MySQL nyata. Unit test API dan test Playwright web belum tersedia.
 
-| File | Jumlah test | Yang diuji | Jenis | Butuh |
-|---|---|---|---|---|
-| `apps/api/tests/db.test.ts` | 4 | Skema dan seed (8 produk aktif), seed idempoten, `orders.code` unik, member demo | Integration | MySQL :3308 |
-| `apps/api/tests/products.test.ts` | 5 | `GET /api/products` (hanya aktif), `GET /api/products/:id` (detail, 404 id tak dikenal, 404 produk nonaktif), `GET /health` | Integration | MySQL :3308 |
-| `apps/api/tests/orders.test.ts` | 7 | `POST /api/orders`: total dihitung server, order member, produk tak tersedia, stok kurang, validasi body; `GET /api/orders/:code` 404 | Integration | MySQL :3308 |
-| `apps/api/tests/admin-auth.test.ts` | 6 | Login/logout admin, cookie HttpOnly SameSite, endpoint terlindungi 401 tanpa cookie, token secret lain ditolak | Integration | MySQL :3308 |
-| `apps/api/tests/admin-orders.test.ts` | 8 | Guard auth, approve (stok berkurang, approve ulang 409, stok kurang 409), cancel, daftar order dengan filter status | Integration | MySQL :3308 |
-| `apps/api/tests/admin-products.test.ts` | 6 | Guard auth, create/patch produk, presign upload (tolak content-type, URL dan policy) | Integration | MySQL :3308 |
-| `apps/api/tests/member-auth.test.ts` | 6 | Register (auto-login, email kembar), login benar/salah, `/me`, logout | Integration | MySQL :3308 |
+## Peta Test
 
-Siap, ini versi Markdown tinggal copy-paste ke VS Code.
+Semua file test yang ada berada di `apps/api/tests/` dan menggunakan `bun:test`. Request HTTP dibuat in-process melalui `app.request()`; kebutuhan eksternal utamanya adalah MySQL test di `localhost:3308`.
 
-markdown
+| File | Yang diuji | Jenis | Kebutuhan |
+|---|---|---|---|
+| `apps/api/tests/db.test.ts` | Seed produk dan member demo, seed idempoten, keunikan kode order, dan verifikasi password member demo | Integration | MySQL :3308 |
+| `apps/api/tests/products.test.ts` | Daftar produk aktif, detail produk, produk tidak dikenal/nonaktif, dan health check | Integration | MySQL :3308 |
+| `apps/api/tests/orders.test.ts` | Pembuatan order, perhitungan total server, snapshot item, order member, produk tidak tersedia, stok, validasi, dan lookup kode order | Integration | MySQL :3308 |
+| `apps/api/tests/admin-auth.test.ts` | Login/logout admin, cookie sesi, dan akses endpoint terlindungi | Integration | MySQL :3308 |
+| `apps/api/tests/admin-orders.test.ts` | Otorisasi, approve/cancel order, perubahan stok dan status, serta filter daftar order | Integration | MySQL :3308 |
+| `apps/api/tests/admin-products.test.ts` | Otorisasi, tambah/ubah produk, daftar admin/publik, serta presign upload dan validasi content-type | Integration | MySQL :3308 |
+| `apps/api/tests/member-auth.test.ts` | Registrasi, email duplikat, login, sesi member, dan logout | Integration | MySQL :3308 |
 
-```markdown
+`apps/api/tests/setup.ts` adalah helper setup database, bukan file test. Belum ada file di `apps/api/tests/unit/` maupun `apps/web/e2e/`, sehingga saat ini belum ada unit test atau E2E Playwright yang dapat dijalankan.
 
+## Cara Menjalankan
 
-### 2. `docs/testing.md` — Cara Menulis Test Baru
+### Integration test API
 
-```markdown
+Prasyarat: Bun versi minimal 1.1, Docker, dependensi terpasang, serta port `3308` tersedia.
+
+Dari root repository:
+
+```sh
+bun install
+docker compose up -d mysql-test
+```
+
+Lalu jalankan suite dari direktori API:
+
+```sh
+cd apps/api
+bun test
+```
+
+Untuk menjalankan satu file, tetap dari `apps/api`:
+
+```sh
+bun test tests/orders.test.ts
+```
+
+Test menggunakan database `maranatha_test` di `localhost:3308` dengan kredensial lokal `root:root`. URL test saat ini ditetapkan langsung sebagai `mysql://root:root@localhost:3308/maranatha_test` di `apps/api/tests/setup.ts`; variabel `DATABASE_URL_TEST` **belum dibaca/didukung** oleh setup tersebut. Jangan arahkan test ke database development atau production. Setup test mengatur `DATABASE_URL` ke URL test sebelum menjalankan migrasi.
+
+Jalankan test dari `apps/api` karena migrasi mencari direktori `./drizzle` relatif terhadap working directory. Script test di root tidak mengubah working directory ke `apps/api`.
+
+### Unit test API
+
+Belum ada unit test saat ini. Setelah file unit ditambahkan di `apps/api/tests/unit/`, jalankan satu file dari `apps/api`, misalnya:
+
+```sh
+bun test tests/unit/order-code.test.ts
+```
+
+Unit test untuk fungsi murni tidak seharusnya memerlukan MySQL atau jaringan. Untuk memastikan seluruh suite unit dan integration berjalan bersama, gunakan `bun test` dari `apps/api`.
+
+### E2E Playwright web
+
+Playwright belum dikonfigurasi dan belum ada direktori `apps/web/e2e/` di repository saat ini. Setelah tugas E2E menambahkan dependensi, konfigurasi, dan test, install browser (sekali per mesin) dari root:
+
+```sh
+bunx playwright install
+```
+
+Kemudian jalankan test dari `apps/web`:
+
+```sh
+cd apps/web
+bunx playwright test
+```
+
+E2E memerlukan aplikasi web, API, dan database yang sudah dimigrasi serta di-seed. Ikuti konfigurasi `webServer`/base URL yang akan ditambahkan bersama Playwright; perintah di atas belum dapat dijalankan sampai setup tersebut tersedia.
+
+### Pemeriksaan web
+
+Untuk pemeriksaan Svelte (`svelte-check`), jalankan dari root:
+
+```sh
+bun run check --filter web
+```
+
 ## Cara Menulis Test Baru
 
-### Integration Test API
+### Integration test API
 
-Integration test menggunakan `buildApp()` untuk membuat aplikasi dengan database testing.
+Tambahkan file `*.test.ts` di `apps/api/tests/`, dikelompokkan berdasarkan fitur. Ikuti pola file yang ada, terutama `apps/api/tests/admin-auth.test.ts`:
 
-Langkah-langkah:
-1. Import fungsi dan modul yang dibutuhkan.
-2. Gunakan `setupTestDb()` untuk menyiapkan database.
-3. Gunakan `resetToSeed()` untuk mengembalikan database ke kondisi awal.
-4. Buat aplikasi menggunakan `buildApp({ pool, env, uploads })`.
-5. Jalankan request menggunakan `app.request()`.
-6. Periksa hasil menggunakan `expect()`.
+1. Import `beforeAll`, `afterAll`, `describe`, `test`, dan `expect` dari `bun:test`.
+2. Pada `beforeAll`, panggil `setupTestDb()` lalu ambil pool dengan `getTestPool()`; pada `afterAll`, panggil `teardownTestDb()`.
+3. Buat app memakai `buildApp({ pool, env })` atau `buildApp({ pool, env, uploads })` bila menguji upload.
+4. Panggil endpoint dengan `app.request(path, init)` dan assert status serta JSON response.
+5. Untuk test yang mengubah data, panggil `resetToSeed()` sebelum aksi agar kondisi database terisolasi.
 
-Contoh:
+Contoh test baca endpoint yang bisa dijadikan template di dalam file `apps/api/tests/*.test.ts`:
 
-```typescript
-const app = buildApp({
-  pool,
-  env,
-  uploads
+```ts
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { buildApp } from "../src/app";
+import type { Env } from "../src/env";
+import { getTestPool, setupTestDb, teardownTestDb } from "./setup";
+
+let pool: ReturnType<typeof getTestPool>;
+
+const env: Env = {
+  adminPassword: "secret-admin",
+  adminSessionSecret: "test-secret",
+  shippingFlatFee: 15000,
+  bankName: "BCA",
+  bankAccountNumber: "1234567890",
+  bankAccountHolder: "PT Test",
+  s3Bucket: "maranatha",
+  s3Region: "us-east-1",
+  s3PublicBaseUrl: "http://localhost:9000/maranatha",
+  awsAccessKeyId: "test",
+  awsSecretAccessKey: "test",
+};
+
+beforeAll(async () => {
+  await setupTestDb();
+  pool = getTestPool();
 });
 
-const response = await app.request("/api/products");
+afterAll(async () => {
+  await teardownTestDb();
+});
+
+test("daftar produk mengembalikan 200", async () => {
+  const app = buildApp({ pool, env });
+  const response = await app.request("/api/products");
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toBeArray();
+});
+```
+
+Di test yang membutuhkan autentikasi, buat cookie dari helper token, bukan melakukan login tambahan. Contoh admin dari `admin-auth.test.ts`:
+
+```ts
+const cookie = `${ADMIN_COOKIE}=${adminToken(env.adminSessionSecret)}`;
+const response = await app.request("/api/admin/me", {
+  headers: { cookie },
+});
 
 expect(response.status).toBe(200);
+```
 
+Untuk sesi member, gunakan pola yang sama dengan `memberToken(env.adminSessionSecret, memberId)` dan `MEMBER_COOKIE` dari `apps/api/src/lib/member-session.ts`. Nilai `Env` test dibuat sebagai object lokal; route tidak perlu membaca env proses.
 
-### 3. `docs/testing.md` — Konvensi Penamaan dan Struktur
+Assert kontrak error dengan status dan body yang sesuai, bukan hanya memeriksa bahwa request gagal:
 
-```markdown
-## Konvensi Penamaan dan Struktur
+```ts
+expect(response.status).toBe(400);
+expect(await response.json()).toEqual({ error: "VALIDATION" });
+```
 
-| Jenis Test | Lokasi | Format File |
-|---|---|---|
-| Unit Test | `apps/api/tests/unit/` | `*.test.ts` |
-| Integration Test | `apps/api/tests/` | `*.test.ts` |
-| E2E Test | `apps/web/e2e/` | `*.spec.ts` |
+Untuk `OUT_OF_STOCK` saat membuat order, body juga memuat daftar stok:
 
-### Aturan Penamaan
-
-1. Gunakan nama file sesuai modul atau fitur yang diuji.
-2. Unit test dibuat berdasarkan modul.
-3. Integration test dikelompokkan berdasarkan fitur API.
-4. E2E test dikelompokkan berdasarkan skenario pengguna.
-5. Gunakan `.test.ts` untuk unit dan integration test.
-6. Gunakan `.spec.ts` untuk E2E Playwright.
-
-## Pemecahan Masalah Umum
-
-| Error | Penyebab | Solusi |
-|---|---|---|
-| `ER_ACCESS_DENIED` | Username atau password database salah | Periksa konfigurasi `DATABASE_URL_TEST` |
-| Database connection refused | MySQL belum berjalan | Jalankan Docker Compose |
-| Port 3308 already in use | Port sedang digunakan | Periksa proses yang menggunakan port 3308 |
-| Migration not found | Perintah dijalankan dari direktori yang salah | Jalankan dari folder `apps/api` |
-| Test flaky | Kondisi test tidak konsisten | Gunakan `resetToSeed()` |
-| Playwright browser not found | Browser belum terinstall | Jalankan `bunx playwright install` |
-
-### Tips
-
-- Pastikan database aktif sebelum integration test.
-- Periksa konfigurasi environment.
-- Pastikan migration sudah dijalankan.
-- Hindari ketergantungan antar-test.
-
-## 5. Kontrak Error API
-
-Semua error API berbentuk `{ "error": "CODE" }` dengan kode huruf besar.
-
-### Pemetaan Error
-
-| File | Kode Error | Status | Kondisi |
-|---|---|---|---|
-| `admin-auth.ts` | `WRONG_PASSWORD` | 401 | Password admin salah |
-| `admin-orders.ts` | `NOT_FOUND` | 404 | Order tidak ditemukan |
-| `admin-orders.ts` | `INVALID_STATE` | 409 | Approve/cancel order yang statusnya bukan `pending` |
-| `admin-orders.ts` | `OUT_OF_STOCK` | 409 | Stok kurang saat approve order |
-| `admin-products.ts` | `VALIDATION` | 400 | Data produk tidak valid |
-| `admin-products.ts` | `NOT_FOUND` | 404 | Produk tidak ditemukan |
-| `admin-products.ts` | `INVALID_CONTENT_TYPE` | 400 | Tipe file upload selain jpeg/png/webp |
-| `member-auth.ts` | `VALIDATION` | 400 | Body register/login tidak valid |
-| `member-auth.ts` | `EMAIL_TAKEN` | 409 | Email sudah terdaftar |
-| `member-auth.ts` | `WRONG_CREDENTIALS` | 401 | Email/password member salah |
-| `member-auth.ts` | `UNAUTHORIZED` | 401 | Tidak memiliki sesi valid |
-| `orders.ts` | `VALIDATION` | 400 | Body order tidak valid |
-| `orders.ts` | `PRODUCT_UNAVAILABLE` | 400 | Produk tidak ditemukan atau nonaktif |
-| `orders.ts` | `OUT_OF_STOCK` | 409 | Qty melebihi stok saat membuat order |
-| `orders.ts` | `INTERNAL` | 500 | Internal server error |
-| `orders.ts` | `NOT_FOUND` | 404 | Order tidak ditemukan |
-| `products.ts` | `NOT_FOUND` | 404 | Produk tidak ditemukan |
-
-### Format Assertion pada Test
-
-Di test, assert **status dan body persis**:
-
-\`\`\`ts
-expect(res.status).toBe(400);
-expect(await res.json()).toEqual({ error: "VALIDATION" });
-\`\`\`
-
-### Contoh Error OUT_OF_STOCK
-
-Saat membuat order, response menyertakan informasi stok:
-
-\`\`\`ts
-expect(res.status).toBe(409);
-expect(await res.json()).toEqual({
+```ts
+expect(response.status).toBe(409);
+expect(await response.json()).toEqual({
   error: "OUT_OF_STOCK",
   items: [{ productId, available }],
 });
-\`\`\`
-
-### Catatan
-
-- `INTERNAL` ditemukan pada implementasi `orders.ts`, tetapi belum tercantum dalam daftar kontrak awal.
-- `UNAUTHORIZED` untuk endpoint admin perlu diverifikasi pada middleware atau handler autentikasi.
-- Pastikan seluruh response error sesuai dengan status HTTP dan struktur body yang ditentukan.
 ```
+
+### Unit test API
+
+Letakkan satu file per modul di `apps/api/tests/unit/`, dengan nama seperti `order-code.test.ts`. Uji fungsi/library tanpa database dan jaringan. Jangan import `apps/api/src/index.ts`, karena entry point membaca environment dan memulai koneksi aplikasi.
+
+### Test Playwright
+
+Setelah setup Playwright tersedia, letakkan skenario browser di `apps/web/e2e/` dengan ekstensi `*.spec.ts`. Gunakan pola Playwright seperti berikut sebagai titik awal; saat ini belum ada contoh E2E di repository:
+
+```ts
+import { expect, test } from "@playwright/test";
+
+test("halaman utama menampilkan produk", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading")).toBeVisible();
+});
+```
+
+Fokus pada aksi dan hasil yang terlihat oleh pengguna. Jangan menguji detail implementasi internal komponen.
+
+## Konvensi Penamaan dan Struktur
+
+| Jenis | Lokasi | Pola nama |
+|---|---|---|
+| Unit API | `apps/api/tests/unit/` | `*.test.ts`, umumnya satu file per modul |
+| Integration API | `apps/api/tests/` | `*.test.ts`, dikelompokkan per fitur/route |
+| E2E web | `apps/web/e2e/` | `*.spec.ts`, dikelompokkan per alur pengguna |
+
+Gunakan nama test yang menjelaskan kondisi dan hasil yang diharapkan. Integration API mengikuti pola `buildApp()` + `app.request()` yang sudah dipakai; jangan membuat pola setup database kedua.
+
+## Kontrak Error API
+
+Error API umumnya berupa JSON `{ "error": "KODE" }`; assert kode dan status yang relevan. Kode berikut berasal dari implementasi route saat ini:
+
+| Kode | Status | Kondisi umum |
+|---|---:|---|
+| `VALIDATION` | 400 | Body atau data produk tidak valid |
+| `PRODUCT_UNAVAILABLE` | 400 | Produk order tidak ditemukan atau tidak aktif |
+| `INVALID_CONTENT_TYPE` | 400 | Content-type upload tidak diizinkan |
+| `WRONG_PASSWORD` | 401 | Password admin salah |
+| `WRONG_CREDENTIALS` | 401 | Email/password member salah |
+| `UNAUTHORIZED` | 401 | Sesi tidak valid atau tidak ada pada endpoint terlindungi |
+| `EMAIL_TAKEN` | 409 | Email member sudah digunakan |
+| `OUT_OF_STOCK` | 409 | Stok tidak cukup; saat pembuatan order response juga memuat `items` |
+| `INVALID_STATE` | 409 | Transisi status order tidak diizinkan |
+| `NOT_FOUND` | 404 | Resource tidak ditemukan |
+| `INTERNAL` | 500 | Kegagalan internal pada pembuatan order |
+
+Tidak semua response 404 memakai kode `NOT_FOUND` (contohnya lookup order dengan kode yang tidak ada saat ini hanya diuji berdasarkan status). Periksa route yang diuji sebelum menetapkan assertion body.
+
+## Pemecahan Masalah Umum
+
+| Gejala | Kemungkinan penyebab | Tindakan |
+|---|---|---|
+| `ER_ACCESS_DENIED` / koneksi ditolak | MySQL belum siap, kredensial/port tidak cocok, atau container berhenti | Pastikan `mysql-test` berjalan dan siap; konfigurasi repo memakai `root:root` pada host port `3308` |
+| Port `3308` bentrok | Port sedang digunakan proses lain | Hentikan proses/container yang memakai port tersebut sebelum menjalankan service test |
+| Migrasi tidak ditemukan | Test dijalankan dari root repository | Jalankan `cd apps/api` lalu `bun test` |
+| Data test saling memengaruhi | Test berbagi database | Panggil `resetToSeed()` sebelum test yang mengubah data dan jangan jalankan test mutatif secara paralel terhadap DB yang sama |
+| Browser Playwright tidak ditemukan | Browser belum di-install | Setelah setup Playwright ditambahkan, jalankan `bunx playwright install` |
+
+Hindari memakai database development pada port `3306` untuk test: setup akan menghapus dan mengisi ulang tabel database test saat `resetToSeed()` dipanggil.

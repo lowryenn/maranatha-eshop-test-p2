@@ -66,6 +66,7 @@ docs/            Spesifikasi desain & rencana implementasi
 
 Panduan detail untuk kontributor ada di [AGENTS.md](AGENTS.md).
 Daftar tugas latihan (testing & CI/CD) ada di [TASK_FOR_YOU.md](TASK_FOR_YOU.md).
+Panduan peta test, cara menjalankan, dan menulis test ada di [docs/testing.md](docs/testing.md).
 
 ## Menjalankan Test API
 
