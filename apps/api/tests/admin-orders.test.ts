@@ -203,4 +203,52 @@ describe("GET /api/admin/orders", () => {
       expect(typeof o.customerPhone).toBe("string");
     }
   });
+
+  test("list and detail return ISO string createdAt and paidAt (null when pending, ISO when paid)", async () => {
+    const app = buildApp({ pool, env });
+    const [products] = await pool.query<ProductRow[]>("SELECT id, stock FROM products LIMIT 1");
+    const orderId = await insertOrder(products[0]!.id, 1, "Kaos Test", 85000);
+
+    const pendingDetailRes = await app.request(`/api/admin/orders/${orderId}`, {
+      headers: { cookie },
+    });
+    expect(pendingDetailRes.status).toBe(200);
+    const pendingDetail = (await pendingDetailRes.json()) as {
+      createdAt: string;
+      paidAt: string | null;
+    };
+    expect(new Date(pendingDetail.createdAt).toISOString()).toBe(pendingDetail.createdAt);
+    expect(pendingDetail.paidAt).toBeNull();
+
+    const approveRes = await app.request(`/api/admin/orders/${orderId}/approve`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(approveRes.status).toBe(200);
+
+    const paidDetailRes = await app.request(`/api/admin/orders/${orderId}`, {
+      headers: { cookie },
+    });
+    expect(paidDetailRes.status).toBe(200);
+    const paidDetail = (await paidDetailRes.json()) as {
+      createdAt: string;
+      paidAt: string | null;
+    };
+    expect(new Date(paidDetail.createdAt).toISOString()).toBe(paidDetail.createdAt);
+    expect(typeof paidDetail.paidAt).toBe("string");
+    expect(new Date(paidDetail.paidAt!).toISOString()).toBe(paidDetail.paidAt!);
+
+    const paidListRes = await app.request("/api/admin/orders?status=paid", {
+      headers: { cookie },
+    });
+    expect(paidListRes.status).toBe(200);
+    const paidList = (await paidListRes.json()) as {
+      items: { id: number; createdAt: string; paidAt: string | null }[];
+    };
+    const listed = paidList.items.find((o) => o.id === orderId);
+    expect(listed).toBeDefined();
+    expect(new Date(listed!.createdAt).toISOString()).toBe(listed!.createdAt);
+    expect(typeof listed!.paidAt).toBe("string");
+    expect(new Date(listed!.paidAt!).toISOString()).toBe(listed!.paidAt!);
+  });
 });

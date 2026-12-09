@@ -148,6 +148,90 @@ describe("admin products CRUD", () => {
     });
     expect(res404.status).toBe(404);
   });
+
+  test("update active product appears in public list & detail; archive hides and reactivate restores", async () => {
+    const app = buildApp({ pool, env, uploads: createS3Presigner(env) });
+    const created = (await (
+      await app.request("/api/admin/products", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({
+          name: `Produk Awal ${crypto.randomUUID().slice(0, 8)}`,
+          description: "deskripsi awal",
+          price: 50000,
+          stock: 10,
+          imageUrl: "https://images.unsplash.com/photo-awal?w=800",
+        }),
+      })
+    ).json()) as { id: number };
+    const id = created.id;
+
+    // Update field produk saat masih aktif -> nilai baru tampil di list & detail publik
+    const updatedPayload = {
+      name: `Produk Baru ${crypto.randomUUID().slice(0, 8)}`,
+      description: "deskripsi diperbarui",
+      price: 92000,
+      stock: 7,
+      imageUrl: "https://images.unsplash.com/photo-baru?w=800",
+    };
+    const updateRes = await app.request(`/api/admin/products/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify(updatedPayload),
+    });
+    expect(updateRes.status).toBe(200);
+
+    const publicListAfterUpdate = (await (await app.request("/api/products")).json()) as {
+      items: { id: number; name: string; description: string; price: number; stock: number; imageUrl: string; isActive: boolean }[];
+    };
+    const foundInList = publicListAfterUpdate.items.find((p) => p.id === id);
+    expect(foundInList).toEqual({ id, ...updatedPayload, isActive: true });
+
+    const detailRes = await app.request(`/api/products/${id}`);
+    expect(detailRes.status).toBe(200);
+    expect(await detailRes.json()).toEqual({ id, ...updatedPayload, isActive: true });
+
+    // Arsipkan (isActive: false) -> hilang dari list & detail publik (404), tetap ada di admin
+    const archiveRes = await app.request(`/api/admin/products/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ isActive: false }),
+    });
+    expect(archiveRes.status).toBe(200);
+
+    const publicListAfterArchive = (await (await app.request("/api/products")).json()) as {
+      items: { id: number }[];
+    };
+    expect(publicListAfterArchive.items.some((p) => p.id === id)).toBe(false);
+    expect((await app.request(`/api/products/${id}`)).status).toBe(404);
+
+    const adminListAfterArchive = (await (
+      await app.request("/api/admin/products", { headers: { cookie } })
+    ).json()) as { items: { id: number; isActive: boolean }[] };
+    expect(adminListAfterArchive.items.find((p) => p.id === id)?.isActive).toBe(false);
+
+    // Aktifkan kembali (isActive: true) -> muncul lagi di list & detail publik
+    const reactivateRes = await app.request(`/api/admin/products/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ isActive: true }),
+    });
+    expect(reactivateRes.status).toBe(200);
+    const publicListAfterRestore = (await (await app.request("/api/products")).json()) as {
+      items: { id: number }[];
+    };
+    expect(publicListAfterRestore.items.some((p) => p.id === id)).toBe(true);
+    expect((await app.request(`/api/products/${id}`)).status).toBe(200);
+
+    // Payload PATCH tidak valid -> 400 VALIDATION
+    const invalidPatch = await app.request(`/api/admin/products/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ price: -10 }),
+    });
+    expect(invalidPatch.status).toBe(400);
+    expect(((await invalidPatch.json()) as { error: string }).error).toBe("VALIDATION");
+  });
 });
 
 describe("POST /api/admin/uploads/presign", () => {
